@@ -1,0 +1,6 @@
+build/
+*.xml
+*.xml.gz
+__pycache__/
+*.pyc
+.venv/
