@@ -24,13 +24,29 @@ jobs:
           OUT_DIR: build
         run: python scripts/build_epg.py
 
-      - name: Download paid EPG from epg-merger-v2
+      - name: Download paid EPG from epg-merger-v2 (best-effort, non-fatal)
+        continue-on-error: true
         run: |
           mkdir -p build/sources_master
           cp build/sources/*.xml.gz build/sources_master/
-          curl -sL --fail --max-time 300 \
-            "https://github.com/IPTV-premium/epg-merger-v2/releases/download/latest-v2/merged_epg.xml.gz" \
-            -o build/sources_master/epg-paid.xml.gz
+          # Tentative download paid (best effort) - 3 retries
+          for i in 1 2 3; do
+            if curl -sL --max-time 300 \
+              "https://github.com/IPTV-premium/epg-merger-v2/releases/download/latest-v2/merged_epg.xml.gz" \
+              -o build/sources_master/epg-paid.xml.gz \
+              && [ -s build/sources_master/epg-paid.xml.gz ] \
+              && gzip -t build/sources_master/epg-paid.xml.gz 2>/dev/null; then
+              echo "Paid EPG downloaded OK on try $i"
+              break
+            fi
+            echo "Paid EPG download failed on try $i, retrying..."
+            sleep 5
+          done
+          # Si echec total : remove l'eventuel fichier corrompu, le master sera build sans le payant
+          if [ ! -s build/sources_master/epg-paid.xml.gz ] || ! gzip -t build/sources_master/epg-paid.xml.gz 2>/dev/null; then
+            echo "::warning::Paid EPG unreachable - master will be built without it"
+            rm -f build/sources_master/epg-paid.xml.gz
+          fi
           ls -la build/sources_master/
 
       - name: Build master EPG (12 sources = 11 public + paid)
