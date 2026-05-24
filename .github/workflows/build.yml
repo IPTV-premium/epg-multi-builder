@@ -75,3 +75,19 @@ jobs:
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Keep-alive commit (prevents GitHub 60-day cron deactivation)
+        run: |
+          git config user.email "actions@github.com"
+          git config user.name "github-actions[bot]"
+          mkdir -p .keepalive
+          date -u '+Last successful build: %Y-%m-%dT%H:%M:%SZ' > .keepalive/last_build.txt
+          git add .keepalive/last_build.txt
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "chore: keepalive [skip ci]"
+            # Pull avant push pour éviter conflit si plusieurs runs concurrents
+            git pull --rebase origin main || true
+            git push origin HEAD:main || echo "Push failed but build is still OK"
+          fi
