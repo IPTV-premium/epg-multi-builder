@@ -19,14 +19,23 @@ Combined: 30 000+ unique channels, 1.1M+ programmes.
 
 ## How to consume
 
+Two outputs published in each release:
+
+| File | What | Best for |
+|---|---|---|
+| `merged_epg.xml.gz` | 11 public sources, deduplicated (~30k channels) | Free, anglo-saxon-focused (UK/US/CA/DE/GR) |
+| `master_epg.xml.gz` | 11 public + paid (epg-merger-v2), deduplicated (~60k channels) | Maximum coverage |
+
+Direct release URLs:
 ```
 https://github.com/IPTV-premium/epg-multi-builder/releases/download/latest/merged_epg.xml.gz
+https://github.com/IPTV-premium/epg-multi-builder/releases/download/latest/master_epg.xml.gz
 ```
 
-Or via the proxy Cloudflare Worker (shorter URL, correct headers):
-
+Cloudflare Worker proxies (shorter, with correct headers, faster via cache):
 ```
-https://m.xcube.workers.dev/1.gz
+https://m.xcube.workers.dev/1.gz    # public sources only
+https://x.xcube.workers.dev/1.gz    # MASTER (public + paid)
 ```
 
 ## Build cadence

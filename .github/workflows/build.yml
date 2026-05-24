@@ -19,15 +19,31 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Build merged EPG
+      - name: Build merged EPG (11 public sources)
         env:
           OUT_DIR: build
         run: python scripts/build_epg.py
 
+      - name: Download paid EPG from epg-merger-v2
+        run: |
+          mkdir -p build/sources_master
+          cp build/sources/*.xml.gz build/sources_master/
+          curl -sL --fail --max-time 300 \
+            "https://github.com/IPTV-premium/epg-merger-v2/releases/download/latest-v2/merged_epg.xml.gz" \
+            -o build/sources_master/epg-paid.xml.gz
+          ls -la build/sources_master/
+
+      - name: Build master EPG (12 sources = 11 public + paid)
+        env:
+          SRC_DIR: build/sources_master
+          OUT_DIR: build
+        run: python scripts/build_master.py
+
       - name: Stats
         run: |
           ls -la build/
-          gzip -t build/merged_epg.xml.gz && echo "GZ integrity OK"
+          gzip -t build/merged_epg.xml.gz && echo "merged GZ integrity OK"
+          gzip -t build/master_epg.xml.gz && echo "master GZ integrity OK"
 
       - name: Publish release (latest)
         uses: softprops/action-gh-release@v2
@@ -37,6 +53,8 @@ jobs:
           files: |
             build/merged_epg.xml.gz
             build/merged_epg.xml
+            build/master_epg.xml.gz
+            build/master_epg.xml
           make_latest: true
           fail_on_unmatched_files: true
         env:
