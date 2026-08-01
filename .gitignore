@@ -4,3 +4,7 @@ build/
 __pycache__/
 *.pyc
 .venv/
+
+# Cache local de wrangler (contient l'ID de compte Cloudflare)
+.wrangler/
+node_modules/
