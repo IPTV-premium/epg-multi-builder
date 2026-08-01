@@ -32,6 +32,22 @@ https://github.com/IPTV-premium/epg-multi-builder/releases/download/latest/merge
 https://github.com/IPTV-premium/epg-multi-builder/releases/download/latest/master_epg.xml.gz
 ```
 
+### Where the Workers read from
+
+The Workers read the `.gz` from the **Cloudflare R2 bucket `epg-artifacts`**, and
+fall back to the GitHub Release if R2 is empty or unreachable. The response
+carries `X-EPG-Source: r2` or `github` so you can tell which was used.
+
+Only the `.gz` files live in R2 (119 MB instead of 1.07 GB). Requests for a
+plain `.xml` are decompressed on the fly by the Worker.
+
+> Historical note: `.xml` URLs never actually worked before August 2026. The
+> Worker used to check `Accept-Encoding` and hand back raw gzip bytes tagged as
+> XML — but Cloudflare always presents `Accept-Encoding: gzip` to a Worker
+> regardless of what the client sent, so every `.xml` request returned binary
+> gzip that no player could parse. The Worker now always decompresses for
+> `.xml`; Cloudflare re-compresses on the wire, so nothing is lost in transfer.
+
 Cloudflare Worker proxies (shorter, with correct headers, faster via cache):
 ```
 https://m.epglive.workers.dev/1.gz    # public sources only

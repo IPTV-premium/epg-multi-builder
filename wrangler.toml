@@ -21,3 +21,9 @@ name = "x"
 main = "worker_master.js"
 compatibility_date = "2025-01-01"
 workers_dev = true
+
+# Source primaire des fichiers EPG. GitHub reste en repli tant que la bascule
+# n'est pas eprouvee (voir worker-common.js).
+[[r2_buckets]]
+binding = "EPG_BUCKET"
+bucket_name = "epg-artifacts"
