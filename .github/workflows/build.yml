@@ -24,32 +24,71 @@ jobs:
           OUT_DIR: build
         run: python scripts/build_epg.py
 
-      - name: Download paid EPG from epg-merger-v2 (best-effort, non-fatal)
+      # The feed list is owned by the CorexEPG console, not by this repo: it can
+      # be changed there without a commit. If the console is unreachable or no
+      # key is configured, the previous behaviour is used unchanged.
+      - name: Fetch the master feed list from CorexEPG
+        id: feeds
+        continue-on-error: true
+        env:
+          COREX_API: ${{ secrets.COREX_API }}
+          COREX_KEY: ${{ secrets.COREX_KEY }}
+        run: |
+          if [ -z "${COREX_KEY:-}" ]; then
+            echo "No CorexEPG key configured, using the built-in list."
+            echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          BASE="${COREX_API:-https://corexepg.epglive.workers.dev}"
+          if curl -sf --max-time 30 -H "Authorization: Bearer $COREX_KEY" \
+               "$BASE/api/v1/master-sources" -o feeds.json; then
+            python -c "import json;d=json.load(open('feeds.json'));[print(s['url']) for s in d['sources']]" > feeds.txt
+            echo "$(wc -l < feeds.txt) feed(s) listed by CorexEPG"
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::CorexEPG unreachable, using the built-in list"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Collect the master sources
         id: paid
         continue-on-error: true
         run: |
           mkdir -p build/sources_master
-          cp build/sources/*.xml.gz build/sources_master/
-          # Tentative download paid (best effort) - 3 retries
-          for i in 1 2 3; do
-            if curl -sL --max-time 300 \
-              "https://github.com/IPTV-premium/epg-merger-v2/releases/download/latest-v2/merged_epg.xml.gz" \
-              -o build/sources_master/epg-paid.xml.gz \
-              && [ -s build/sources_master/epg-paid.xml.gz ] \
-              && gzip -t build/sources_master/epg-paid.xml.gz 2>/dev/null; then
-              echo "Paid EPG downloaded OK on try $i"
-              break
-            fi
-            echo "Paid EPG download failed on try $i, retrying..."
-            sleep 5
-          done
-          # Si echec total : remove l'eventuel fichier corrompu, le master sera build sans le payant
-          if [ ! -s build/sources_master/epg-paid.xml.gz ] || ! gzip -t build/sources_master/epg-paid.xml.gz 2>/dev/null; then
-            echo "::warning::Paid EPG unreachable - master will be built without it"
-            rm -f build/sources_master/epg-paid.xml.gz
-            echo "ok=false" >> "$GITHUB_OUTPUT"
+          cp build/sources/*.xml.gz build/sources_master/ 2>/dev/null || true
+
+          download() {  # url dest — 3 tries, must survive gzip -t
+            for i in 1 2 3; do
+              if curl -sL --max-time 300 "$1" -o "$2" && [ -s "$2" ] && gzip -t "$2" 2>/dev/null; then
+                return 0
+              fi
+              sleep 5
+            done
+            rm -f "$2"; return 1
+          }
+
+          GOT_PAID=false
+          if [ "${{ steps.feeds.outputs.ok }}" = "true" ]; then
+            n=0
+            while IFS= read -r url; do
+              [ -z "$url" ] && continue
+              n=$((n+1))
+              if download "$url" "build/sources_master/corex-$n.xml.gz"; then
+                echo "ok   $url"
+                # The paid feed is the one this repo does not already produce.
+                case "$url" in *epg-merger-v2*) GOT_PAID=true;; esac
+              else
+                echo "::warning::unreadable feed skipped: $url"
+              fi
+            done < feeds.txt
           else
-            echo "ok=true" >> "$GITHUB_OUTPUT"
+            if download "https://github.com/IPTV-premium/epg-merger-v2/releases/download/latest-v2/merged_epg.xml.gz" \
+                        build/sources_master/epg-paid.xml.gz; then GOT_PAID=true; fi
+          fi
+
+          if [ "$GOT_PAID" = "true" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Paid EPG unreachable - master will not be published"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
           ls -la build/sources_master/
 
