@@ -34,9 +34,39 @@ https://github.com/IPTV-premium/epg-multi-builder/releases/download/latest/maste
 
 Cloudflare Worker proxies (shorter, with correct headers, faster via cache):
 ```
-https://m.xcube.workers.dev/1.gz    # public sources only
-https://x.xcube.workers.dev/1.gz    # MASTER (public + paid)
+https://m.epglive.workers.dev/1.gz    # public sources only
+https://x.epglive.workers.dev/1.gz    # MASTER (public + paid)
 ```
+
+The account subdomain used to be `xcube.workers.dev`. It no longer resolves —
+any URL still using it is dead. Comments inside `worker.js` /
+`worker_master.js` still mention it in their help text.
+
+### Branded mirrors
+
+The same `worker_master.js` is deployed under several names so each brand can be
+handed a distinct URL. All of them serve the identical master feed, and **any**
+path ending in `.gz` / `.xml` / `.xmltv` / `.txt` works — so a unique-looking URL
+can be given to every client without redeploying anything:
+
+```
+https://x.epglive.workers.dev/epg.gz
+https://epg.epglive.workers.dev/epg.gz
+https://8ktv.epglive.workers.dev/epg.gz
+https://boxlinktv.epglive.workers.dev/epg.gz
+https://iptvusca.epglive.workers.dev/epg.gz
+https://redixel.epglive.workers.dev/epg.gz
+https://xtreamcube.epglive.workers.dev/epg.gz
+```
+
+Deploy or add a mirror with:
+
+```bash
+wrangler deploy --name <brand>
+```
+
+⚠️ These URLs are already in customers' hands. Never rename or delete one of
+these Workers.
 
 ## Build cadence
 

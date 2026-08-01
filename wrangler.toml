@@ -1,0 +1,23 @@
+# Config de deploiement des Workers proxy de ce depot.
+#
+# Deux scripts, deux flux :
+#   worker_master.js -> master_epg.xml.gz  (11 sources publiques + le payant)
+#   worker.js        -> merged_epg.xml.gz  (les 11 sources publiques seules)
+#
+# Le meme script est deploye sous plusieurs noms, un par marque. Chaque nom
+# donne une URL distincte a remettre aux clients, mais sert le meme flux :
+#   wrangler deploy --name <nom>
+#
+# Noms servant le MASTER (worker_master.js) :
+#   x  epg  8ktv  boxlinktv  iptvusca  redixel  xtreamcube
+#
+# Nom servant le MERGED public (worker.js) :
+#   m
+#
+# ATTENTION : ces URLs sont deja distribuees a des clients. Ne jamais renommer
+# ni supprimer un de ces Workers. Pour une nouvelle marque, ajouter un nom.
+
+name = "x"
+main = "worker_master.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
