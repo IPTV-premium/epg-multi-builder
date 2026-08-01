@@ -25,6 +25,7 @@ jobs:
         run: python scripts/build_epg.py
 
       - name: Download paid EPG from epg-merger-v2 (best-effort, non-fatal)
+        id: paid
         continue-on-error: true
         run: |
           mkdir -p build/sources_master
@@ -46,6 +47,9 @@ jobs:
           if [ ! -s build/sources_master/epg-paid.xml.gz ] || ! gzip -t build/sources_master/epg-paid.xml.gz 2>/dev/null; then
             echo "::warning::Paid EPG unreachable - master will be built without it"
             rm -f build/sources_master/epg-paid.xml.gz
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
           ls -la build/sources_master/
 
@@ -61,7 +65,7 @@ jobs:
           gzip -t build/merged_epg.xml.gz && echo "merged GZ integrity OK"
           gzip -t build/master_epg.xml.gz && echo "master GZ integrity OK"
 
-      - name: Publish release (latest)
+      - name: Publish public merged EPG
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -69,12 +73,34 @@ jobs:
           files: |
             build/merged_epg.xml.gz
             build/merged_epg.xml
+          make_latest: true
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Le master n'est publie que s'il contient reellement la source payante.
+      # Sinon on garde le master precedent : il est perime de quelques heures,
+      # mais il vaut mieux qu'un master ampute des ~24 000 chaines payantes,
+      # qui serait servi silencieusement a tous les clients.
+      - name: Publish master EPG (only if the paid source was included)
+        if: steps.paid.outputs.ok == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: latest
+          files: |
             build/master_epg.xml.gz
             build/master_epg.xml
           make_latest: true
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Flag a skipped master publish
+        if: steps.paid.outputs.ok != 'true'
+        run: |
+          echo "::error::Paid EPG unavailable - master_epg NOT published. \
+          Clients keep serving the previous master until the next successful run."
 
       - name: Keep-alive commit (prevents GitHub 60-day cron deactivation)
         run: |
