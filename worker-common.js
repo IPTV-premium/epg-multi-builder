@@ -1,17 +1,17 @@
 // Logique commune aux Workers proxy EPG.
 //
-// Deux sources, dans cet ordre :
-//   1. le bucket R2 (dans le reseau Cloudflare, pas de saut externe)
-//   2. la Release GitHub, en repli
+// Source unique : le bucket R2 `epg-artifacts`, alimente a chaque build par le
+// workflow de ce depot. Il y a eu un repli vers la Release GitHub pendant la
+// bascule ; il a ete retire quand le depot est passe en prive, ses Releases
+// n'etant plus telechargeables sans authentification. Un repli qui renvoie 404
+// est pire qu'aucun repli : il fait croire a un filet qui n'existe pas.
 //
-// Le repli existe pour que la bascule vers R2 se fasse sans coupure : tant
-// qu'il est la, un bucket vide ou une panne R2 sont invisibles pour le client.
+// Les Releases restent publiees et servent d'archive : en cas de perte du
+// bucket, elles permettent de le repeupler a la main.
 //
-// Seuls les .gz sont stockes dans R2 : 119 Mo au lieu de 1,07 Go, et le
-// workflow n'a qu'un neuvieme a televerser a chaque build. Les clients qui ne
-// supportent pas gzip sont servis par decompression a la volee.
-
-const GITHUB_BASE = "https://github.com/IPTV-premium/epg-multi-builder/releases/download/latest";
+// Seuls les .gz sont stockes : 119 Mo au lieu de 1,07 Go, et le workflow n'a
+// qu'un neuvieme a televerser a chaque build. Les .xml sont produits par
+// decompression a la volee.
 
 function corsHeaders() {
   return {
@@ -29,24 +29,15 @@ function plain(body, status) {
   });
 }
 
-// Le .gz, depuis R2 si possible. Renvoie {body, size, source} ou null.
+// Le .gz depuis R2. Renvoie {body, size} ou null.
 async function readGz(env, objectKey) {
-  if (env.EPG_BUCKET) {
-    try {
-      const obj = await env.EPG_BUCKET.get(objectKey);
-      if (obj) return { body: obj.body, size: obj.size, source: "r2" };
-    } catch {
-      // Bucket injoignable : on tombe sur GitHub plutot que d'echouer.
-    }
+  if (!env.EPG_BUCKET) return null;
+  try {
+    const obj = await env.EPG_BUCKET.get(objectKey);
+    return obj ? { body: obj.body, size: obj.size } : null;
+  } catch {
+    return null;
   }
-  const resp = await fetch(`${GITHUB_BASE}/${objectKey}`, {
-    headers: { "User-Agent": "epg-proxy/2.0" },
-    redirect: "follow",
-    cf: { cacheTtl: 3600, cacheEverything: true },
-  });
-  if (!resp.ok) return null;
-  const len = resp.headers.get("content-length");
-  return { body: resp.body, size: len ? Number(len) : null, source: "github" };
 }
 
 export function createWorker({ objectKey, label }) {
@@ -83,7 +74,7 @@ export function createWorker({ objectKey, label }) {
 
       const headers = new Headers(corsHeaders());
       headers.set("Cache-Control", "public, max-age=3600, s-maxage=3600");
-      headers.set("X-EPG-Source", src.source);
+      headers.set("X-EPG-Source", "r2");
 
       if (wantsBinaryGz) {
         headers.set("Content-Type", "application/gzip");

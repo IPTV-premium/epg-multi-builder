@@ -34,9 +34,17 @@ https://github.com/IPTV-premium/epg-multi-builder/releases/download/latest/maste
 
 ### Where the Workers read from
 
-The Workers read the `.gz` from the **Cloudflare R2 bucket `epg-artifacts`**, and
-fall back to the GitHub Release if R2 is empty or unreachable. The response
-carries `X-EPG-Source: r2` or `github` so you can tell which was used.
+The Workers read the `.gz` from the **Cloudflare R2 bucket `epg-artifacts`**,
+refreshed by this repo's workflow on every build. R2 is the only source: this
+repo is private, so its Release assets return 404 to unauthenticated requests
+and cannot serve as a runtime fallback.
+
+The Releases are still published and act as an **archive** — if the bucket is
+ever lost, they let you repopulate it by hand:
+
+```bash
+wrangler r2 object put epg-artifacts/master_epg.xml.gz --file=master_epg.xml.gz --content-type=application/gzip --remote
+```
 
 Only the `.gz` files live in R2 (119 MB instead of 1.07 GB). Requests for a
 plain `.xml` are decompressed on the fly by the Worker.
