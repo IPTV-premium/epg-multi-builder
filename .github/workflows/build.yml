@@ -19,19 +19,12 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Build merged EPG (11 public sources)
-        env:
-          OUT_DIR: build
-        run: python scripts/build_epg.py
-
-      # The feed list is owned by the CorexEPG console, not by this repo: it can
-      # be changed there without a commit. If the console is unreachable or no
-      # key is configured, the previous behaviour is used unchanged.
-      - name: Fetch the master feed list from CorexEPG
+      # Runs before the build so the public guide uses the console's list too.
+      - name: Fetch the feed list from CorexEPG
         id: feeds
         continue-on-error: true
         env:
-          COREX_API: ${{ secrets.COREX_API }}
+          COREX_API: ${{ vars.COREX_API }}
           COREX_KEY: ${{ secrets.COREX_KEY }}
         run: |
           if [ -z "${COREX_KEY:-}" ]; then
@@ -41,13 +34,24 @@ jobs:
           BASE="${COREX_API:-https://corexepg.epglive.workers.dev}"
           if curl -sf --max-time 30 -H "Authorization: Bearer $COREX_KEY" \
                "$BASE/api/v1/master-sources" -o feeds.json; then
-            python -c "import json;d=json.load(open('feeds.json'));[print(s['url']) for s in d['sources']]" > feeds.txt
-            echo "$(wc -l < feeds.txt) feed(s) listed by CorexEPG"
+            python - <<'PY'
+          import json, pathlib
+          d = json.load(open("feeds.json"))
+          pathlib.Path("feeds.txt").write_text("\n".join(s["url"] for s in d["sources"]))
+          pathlib.Path("feeds_public.txt").write_text("\n".join(s["url"] for s in d["public_sources"]))
+          print(f"{len(d['sources'])} feed(s), {len(d['public_sources'])} public")
+          PY
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::CorexEPG unreachable, using the built-in list"
             echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Build public merged EPG
+        env:
+          OUT_DIR: build
+          FEEDS_FILE: feeds_public.txt
+        run: python scripts/build_epg.py
 
       - name: Collect the master sources
         id: paid

@@ -16,7 +16,14 @@ import urllib.request
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
-SOURCES = [
+# The feed list is owned by the CorexEPG console, not by this file: it is
+# editable there without a commit. The workflow writes the chosen feeds to a
+# text file and points FEEDS_FILE at it.
+#
+# FALLBACK_SOURCES is only used when that file is missing — a first run, or a
+# console that could not be reached. Keeping it means an outage of the console
+# can never stop the guide from being rebuilt.
+FALLBACK_SOURCES = [
     "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg1.xml.gz",
     "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg2.xml.gz",
     "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg6.xml.gz",
@@ -29,6 +36,21 @@ SOURCES = [
     "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg43.xml.gz",
     "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg47.xml.gz",
 ]
+
+
+def load_sources():
+    """Feeds listed by CorexEPG, or the fallback list."""
+    path = os.environ.get("FEEDS_FILE", "")
+    if path and Path(path).is_file():
+        urls = [l.strip() for l in Path(path).read_text().splitlines() if l.strip()]
+        if urls:
+            print(f"=== {len(urls)} feed(s) from CorexEPG ===")
+            return urls
+        print("::warning::CorexEPG returned an empty feed list, using the built-in one")
+    return FALLBACK_SOURCES
+
+
+SOURCES = load_sources()
 
 OUT_DIR = Path(os.environ.get("OUT_DIR", "build"))
 OUT_XML = OUT_DIR / "merged_epg.xml"
