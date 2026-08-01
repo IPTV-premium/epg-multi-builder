@@ -67,7 +67,12 @@ jobs:
 
       # R2 est la source primaire lue par les Workers. On la met a jour avant
       # la Release GitHub, qui ne sert plus que de repli.
+      # non-fatal : tant que le secret R2 n'est pas pose, ou si R2 est en panne,
+      # le build doit continuer et publier la Release, qui sert de repli aux
+      # Workers. Sans ce garde, une R2 indisponible bloquerait toute mise a
+      # jour de l'EPG.
       - name: Upload public merged EPG to R2
+        continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -78,6 +83,7 @@ jobs:
       # Meme regle que pour la Release : pas de master ampute de la source payante.
       - name: Upload master EPG to R2 (only if the paid source was included)
         if: steps.paid.outputs.ok == 'true'
+        continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
