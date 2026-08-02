@@ -12,6 +12,9 @@
 #   REQUIRED_FILE   one url per line: the feeds the guide is worthless without
 #   MASTER_DIR      where every downloaded feed lands
 #   PAID_DIR        where the required feeds are copied, for the paid-only build
+#   CACHE_DIR       optional: feeds already downloaded, keyed by url. Accounts
+#                   share feeds, so without it the same 20 MB file is fetched
+#                   once per account that lists it.
 #   TRIES           download attempts per url (default 3)
 #
 # Prints a trace, then `ok=true` or `ok=false` on the last line, and appends the
@@ -27,15 +30,25 @@ PAID_DIR="${PAID_DIR:-build/sources_paid}"
 TRIES="${TRIES:-3}"
 
 mkdir -p "$MASTER_DIR" "$PAID_DIR"
+[ -n "${CACHE_DIR:-}" ] && mkdir -p "$CACHE_DIR"
 GOT="$(mktemp)"
 trap 'rm -f "$GOT"' EXIT
 
 warn(){ echo "::warning::$*" >&2; }
 
+cachefile(){ # url -> the cache path it would occupy
+  printf '%s/%s.xml.gz' "$CACHE_DIR" "$(printf '%s' "$1" | sha1sum | cut -c1-40)"
+}
+
 download(){ # url dest — must arrive non-empty and survive gzip -t
-  local i
+  local i c
+  if [ -n "${CACHE_DIR:-}" ]; then
+    c=$(cachefile "$1")
+    if [ -s "$c" ]; then cp "$c" "$2"; echo "cached $1" >&2; return 0; fi
+  fi
   for i in $(seq 1 "$TRIES"); do
     if curl -sL --max-time 300 "$1" -o "$2" && [ -s "$2" ] && gzip -t "$2" 2>/dev/null; then
+      [ -n "${CACHE_DIR:-}" ] && cp "$2" "$(cachefile "$1")"
       return 0
     fi
     [ "$i" -lt "$TRIES" ] && sleep 5
@@ -51,6 +64,7 @@ download(){ # url dest — must arrive non-empty and survive gzip -t
 # every run still reported success.
 n=0
 while IFS= read -r url || [ -n "$url" ]; do
+  url="${url%$'\r'}"   # the list is written elsewhere; a CRLF file must not
   [ -z "$url" ] && continue
   n=$((n + 1))
   dest="$MASTER_DIR/corex-$n.xml.gz"
@@ -69,7 +83,8 @@ req=0
 missing=0
 if [ -f "$REQUIRED_FILE" ]; then
   while IFS= read -r url || [ -n "$url" ]; do
-    [ -z "$url" ] && continue
+    url="${url%$'\r'}"   # the list is written elsewhere; a CRLF file must not
+  [ -z "$url" ] && continue
     req=$((req + 1))
     got=$(awk -F'\t' -v u="$url" '$1==u {print $2; exit}' "$GOT")
     if [ -n "$got" ]; then

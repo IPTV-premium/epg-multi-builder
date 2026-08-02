@@ -44,7 +44,9 @@ jobs:
           # Trailing newline on purpose: without it a shell read loop drops the
           # last entry, which was the paid feed.
           def write(path, items):
-              pathlib.Path(path).write_text("".join(s["url"] + "\n" for s in items))
+              # Bytes, not text: the text writer rewrites newlines per platform
+              # and a stray carriage return ends up glued inside the url.
+              pathlib.Path(path).write_bytes("".join(s["url"] + "\n" for s in items).encode())
           write("feeds.txt", d["sources"])
           write("feeds_public.txt", pub)
           write("feeds_required.txt", req)
@@ -147,6 +149,27 @@ jobs:
           else
             echo "::warning::paid-only build missing, e.epglive.workers.dev keeps the previous copy"
           fi
+
+      # One merged guide per CorexEPG account, written to acct/<id>/guide.xml.gz.
+      # Feeds are cached by url across accounts, so a feed several accounts
+      # share is downloaded once. See test/accounts.sh — the whole loop runs
+      # locally with `cp` standing in for R2.
+      - name: Build each account's merged guide
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORK: build/accounts
+          CACHE_DIR: build/cache
+          R2_GET: npx --yes wrangler@4 r2 object get 'epg-artifacts/%s' --file='%s' --remote
+          R2_PUT: npx --yes wrangler@4 r2 object put 'epg-artifacts/%s' --file='%s' --content-type=application/gzip --remote
+        run: |
+          # The owner's feeds are the master that was just built; merging them
+          # again would double the longest part of this job for nothing.
+          if [ "${{ steps.paid.outputs.ok }}" = "true" ] && [ -s build/master_epg.xml.gz ]; then
+            export OWNER_GUIDE=build/master_epg.xml.gz
+          fi
+          bash scripts/build_accounts.sh
 
       - name: Publish public merged EPG
         uses: softprops/action-gh-release@v2
