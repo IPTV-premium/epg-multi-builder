@@ -42,9 +42,13 @@ jobs:
           if req is None:
               pub_urls = {s["url"] for s in pub}
               req = [s for s in d["sources"] if s["url"] not in pub_urls]
-          pathlib.Path("feeds.txt").write_text("\n".join(s["url"] for s in d["sources"]))
-          pathlib.Path("feeds_public.txt").write_text("\n".join(s["url"] for s in pub))
-          pathlib.Path("feeds_required.txt").write_text("\n".join(s["url"] for s in req))
+          # Trailing newline on purpose: without it a shell read loop drops the
+          # last entry, which was the paid feed.
+          def write(path, items):
+              pathlib.Path(path).write_text("".join(s["url"] + "\n" for s in items))
+          write("feeds.txt", d["sources"])
+          write("feeds_public.txt", pub)
+          write("feeds_required.txt", req)
           print(f"{len(d['sources'])} feed(s), {len(pub)} public, {len(req)} required, "
                 f"generated {d.get('generated_at')}")
           PY

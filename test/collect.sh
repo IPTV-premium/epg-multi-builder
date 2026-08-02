@@ -101,6 +101,33 @@ check "blank entries do not count as feeds"        true \
   "$(gate "$U/pub1.xml.gz" "" "$U/paid1.xml.gz" -- "$U/paid1.xml.gz" "")"
 
 echo
+echo "=== A list with no trailing newline keeps its last entry ==="
+# This is what actually happened in production. The lists are written with
+# "\n".join(...), so the last line has no newline, and a plain `read` loop
+# returns false on it and discards it. The paid feed was last: the master guide
+# quietly stopped being republished while every run reported success.
+nonl(){ # feeds... -- required...   (same as gate, but no final newline)
+  rm -rf "$WORK/master" "$WORK/paid"
+  : > "$WORK/feeds.txt"; : > "$WORK/req.txt"
+  local target="$WORK/feeds.txt" first=1
+  for a in "$@"; do
+    if [ "$a" = "--" ]; then target="$WORK/req.txt"; first=1; continue; fi
+    [ "$first" = 1 ] || printf '\n' >> "$target"
+    printf '%s' "$a" >> "$target"
+    first=0
+  done
+  FEEDS_FILE="$WORK/feeds.txt" REQUIRED_FILE="$WORK/req.txt" \
+  MASTER_DIR="$WORK/master" PAID_DIR="$WORK/paid" TRIES=1 \
+    bash "$ROOT/scripts/collect_master.sh" 2>/dev/null | sed -n 's/^ok=//p' | tail -1
+}
+check "the sole required entry is still read"      true \
+  "$(nonl "$U/pub1.xml.gz" "$U/paid1.xml.gz" -- "$U/paid1.xml.gz")"
+check "the last feed of the list is downloaded"    2 "$(count master)"
+check "and it reaches the paid dir"                1 "$(count paid)"
+check "a dead last required entry still stops it"  false \
+  "$(nonl "$U/pub1.xml.gz" "$DEAD" -- "$DEAD")"
+
+echo
 echo "================================"
 echo "  passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ] || exit 1

@@ -44,8 +44,13 @@ download(){ # url dest — must arrive non-empty and survive gzip -t
   return 1
 }
 
+# `|| [ -n "$url" ]` is not decoration. read returns false on the last line when
+# the file has no trailing newline, and the lists are written with
+# "\n".join(...), which produces exactly that. The paid feed sits last, so it
+# was the one silently dropped: the master guide stopped being republished and
+# every run still reported success.
 n=0
-while IFS= read -r url; do
+while IFS= read -r url || [ -n "$url" ]; do
   [ -z "$url" ] && continue
   n=$((n + 1))
   dest="$MASTER_DIR/corex-$n.xml.gz"
@@ -63,7 +68,7 @@ done < "$FEEDS_FILE"
 req=0
 missing=0
 if [ -f "$REQUIRED_FILE" ]; then
-  while IFS= read -r url; do
+  while IFS= read -r url || [ -n "$url" ]; do
     [ -z "$url" ] && continue
     req=$((req + 1))
     got=$(awk -F'\t' -v u="$url" '$1==u {print $2; exit}' "$GOT")
