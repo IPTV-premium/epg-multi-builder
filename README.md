@@ -66,6 +66,18 @@ The account subdomain used to be `xcube.workers.dev`. It no longer resolves —
 any URL still using it is dead. Comments inside `worker.js` /
 `worker_master.js` still mention it in their help text.
 
+### The three feeds
+
+| Worker | Serves | R2 object | Size |
+|---|---|---|---|
+| `x`, `epg`, `8ktv`, `boxlinktv`, `iptvusca`, `redixel`, `xtreamcube`, `epg-tv`, `epg-proxy` | master — public + paid | `master_epg.xml.gz` | ~75 MB |
+| `m` | public sources only | `merged_epg.xml.gz` | ~47 MB |
+| `e` | paid feed only | `paid_epg.xml.gz` | ~40 MB |
+
+All three are read from R2. `e` used to pull the `epg-merger-v2` release
+directly; that stopped working when the repo went private, so the build mirrors
+the paid feed into the bucket.
+
 ### Branded mirrors
 
 The same `worker_master.js` is deployed under several names so each brand can be

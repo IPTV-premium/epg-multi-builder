@@ -132,6 +132,33 @@ jobs:
           npx --yes wrangler@4 r2 object put epg-artifacts/master_epg.xml.gz \
             --file=build/master_epg.xml.gz --content-type=application/gzip --remote
 
+      # e.epglive.workers.dev serves the paid feed on its own. It used to pull
+      # the epg-merger-v2 release directly, which stopped working when that repo
+      # went private, so the feed is mirrored into R2 here instead.
+      - name: Upload the paid-only feed to R2
+        if: steps.paid.outputs.ok == 'true'
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          PAID=$(ls build/sources_master/epg-paid.xml.gz 2>/dev/null || true)
+          if [ -z "$PAID" ]; then
+            # With the console-driven list the file is named by index, so it is
+            # identified by content: it is the one the merger-v2 pipeline wrote.
+            for f in build/sources_master/corex-*.xml.gz; do
+              [ -e "$f" ] || continue
+              if zcat "$f" 2>/dev/null | head -c 400 | grep -q 'epg-merger-v2'; then PAID="$f"; break; fi
+            done
+          fi
+          if [ -n "$PAID" ]; then
+            echo "Paid feed: $PAID"
+            npx --yes wrangler@4 r2 object put epg-artifacts/paid_epg.xml.gz \
+              --file="$PAID" --content-type=application/gzip --remote
+          else
+            echo "::warning::paid feed not identified, e.epglive.workers.dev keeps the previous copy"
+          fi
+
       - name: Publish public merged EPG
         uses: softprops/action-gh-release@v2
         with:
