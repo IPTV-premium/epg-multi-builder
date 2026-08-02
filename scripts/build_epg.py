@@ -20,34 +20,24 @@ from xml.sax.saxutils import escape as xml_escape
 # editable there without a commit. The workflow writes the chosen feeds to a
 # text file and points FEEDS_FILE at it.
 #
-# FALLBACK_SOURCES is only used when that file is missing — a first run, or a
-# console that could not be reached. Keeping it means an outage of the console
-# can never stop the guide from being rebuilt.
-FALLBACK_SOURCES = [
-    "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg1.xml.gz",
-    "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg2.xml.gz",
-    "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg6.xml.gz",
-    "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg13.xml.gz",
-    "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg14.xml.gz",
-    "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg31.xml.gz",
-    "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg32.xml.gz",
-    "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg38.xml.gz",
-    "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg42.xml.gz",
-    "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg43.xml.gz",
-    "https://github.com/ferteque/Curated-M3U-Repository/raw/refs/heads/main/epg47.xml.gz",
-]
+# There is no fallback list any more. A copy of the feeds here was a second
+# source of truth that nobody edited and nobody could see from the console: on
+# the day the two drifted apart, the build would have quietly published a guide
+# made of the wrong feeds and reported success. Refusing to build is the only
+# honest answer to "I do not know what to merge" — the previous guide keeps
+# being served in the meantime, which is never worse than the wrong one.
 
 
 def load_sources():
-    """Feeds listed by CorexEPG, or the fallback list."""
+    """Feeds listed by CorexEPG. No list, no build."""
     path = os.environ.get("FEEDS_FILE", "")
-    if path and Path(path).is_file():
-        urls = [l.strip() for l in Path(path).read_text().splitlines() if l.strip()]
-        if urls:
-            print(f"=== {len(urls)} feed(s) from CorexEPG ===")
-            return urls
-        print("::warning::CorexEPG returned an empty feed list, using the built-in one")
-    return FALLBACK_SOURCES
+    if not path or not Path(path).is_file():
+        sys.exit(f"::error::no feed list ({path or 'FEEDS_FILE unset'}) - refusing to build")
+    urls = [l.strip() for l in Path(path).read_text().splitlines() if l.strip()]
+    if not urls:
+        sys.exit("::error::the feed list is empty - add feeds in the CorexEPG console")
+    print(f"=== {len(urls)} feed(s) from CorexEPG ===")
+    return urls
 
 
 SOURCES = load_sources()
