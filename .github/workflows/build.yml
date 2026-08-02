@@ -34,9 +34,19 @@ jobs:
             python - <<'PY'
           import json, pathlib
           d = json.load(open("feeds.json"))
+          # required_sources is what the master guide cannot be published
+          # without. Older lists predate the field: fall back to "not public",
+          # which is how the paid feed was told apart before it was named.
+          pub = d["public_sources"]
+          req = d.get("required_sources")
+          if req is None:
+              pub_urls = {s["url"] for s in pub}
+              req = [s for s in d["sources"] if s["url"] not in pub_urls]
           pathlib.Path("feeds.txt").write_text("\n".join(s["url"] for s in d["sources"]))
-          pathlib.Path("feeds_public.txt").write_text("\n".join(s["url"] for s in d["public_sources"]))
-          print(f"{len(d['sources'])} feed(s), {len(d['public_sources'])} public, generated {d.get('generated_at')}")
+          pathlib.Path("feeds_public.txt").write_text("\n".join(s["url"] for s in pub))
+          pathlib.Path("feeds_required.txt").write_text("\n".join(s["url"] for s in req))
+          print(f"{len(d['sources'])} feed(s), {len(pub)} public, {len(req)} required, "
+                f"generated {d.get('generated_at')}")
           PY
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
@@ -51,6 +61,9 @@ jobs:
           FEEDS_FILE: feeds_public.txt
         run: python scripts/build_epg.py
 
+      # The publish decision lives in scripts/collect_master.sh so it can be run
+      # and tested outside GitHub — see test/collect.sh. It used to be inline
+      # here, where nothing could exercise it.
       - name: Collect the master sources
         id: paid
         continue-on-error: true
@@ -58,46 +71,37 @@ jobs:
           mkdir -p build/sources_master
           cp build/sources/*.xml.gz build/sources_master/ 2>/dev/null || true
 
-          download() {  # url dest — 3 tries, must survive gzip -t
-            for i in 1 2 3; do
-              if curl -sL --max-time 300 "$1" -o "$2" && [ -s "$2" ] && gzip -t "$2" 2>/dev/null; then
-                return 0
-              fi
-              sleep 5
-            done
-            rm -f "$2"; return 1
-          }
-
-          GOT_PAID=false
-          if [ "${{ steps.feeds.outputs.ok }}" = "true" ]; then
-            n=0
-            while IFS= read -r url; do
-              [ -z "$url" ] && continue
-              n=$((n+1))
-              if download "$url" "build/sources_master/corex-$n.xml.gz"; then
-                echo "ok   $url"
-                # The paid feed is the one this repo does not already produce.
-                case "$url" in *epg-merger-v2*) GOT_PAID=true;; esac
-              else
-                echo "::warning::unreadable feed skipped: $url"
-              fi
-            done < feeds.txt
-          else
-            if download "https://github.com/IPTV-premium/epg-merger-v2/releases/download/latest-v2/merged_epg.xml.gz" \
-                        build/sources_master/epg-paid.xml.gz; then GOT_PAID=true; fi
+          if [ "${{ steps.feeds.outputs.ok }}" != "true" ]; then
+            # No list from the console: fall back to the feed epg-merger-v2
+            # publishes, which is the arrangement this repo started with.
+            printf '%s\n' \
+              "https://github.com/IPTV-premium/epg-merger-v2/releases/download/latest-v2/merged_epg.xml.gz" \
+              > feeds.txt
+            cp feeds.txt feeds_required.txt
           fi
 
-          if [ "$GOT_PAID" = "true" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Paid EPG unreachable - master will not be published"
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-          fi
+          bash scripts/collect_master.sh
           ls -la build/sources_master/
+        env:
+          FEEDS_FILE: feeds.txt
+          REQUIRED_FILE: feeds_required.txt
+          MASTER_DIR: build/sources_master
+          PAID_DIR: build/sources_paid
 
-      - name: Build master EPG (12 sources = 11 public + paid)
+      - name: Build master EPG from every feed, public and required
         env:
           SRC_DIR: build/sources_master
           OUT_DIR: build
+        run: python scripts/build_master.py
+
+      # e.epglive.workers.dev serves the required feeds on their own. Merging
+      # them here from the copies already downloaded means one paid feed or
+      # five behave the same, and nothing has to recognise them by name.
+      - name: Build the paid-only EPG
+        if: steps.paid.outputs.ok == 'true'
+        env:
+          SRC_DIR: build/sources_paid
+          OUT_DIR: build/paid
         run: python scripts/build_master.py
 
       - name: Stats
@@ -132,7 +136,7 @@ jobs:
           npx --yes wrangler@4 r2 object put epg-artifacts/master_epg.xml.gz \
             --file=build/master_epg.xml.gz --content-type=application/gzip --remote
 
-      # e.epglive.workers.dev serves the paid feed on its own. It used to pull
+      # e.epglive.workers.dev serves the paid feeds on their own. It used to pull
       # the epg-merger-v2 release directly, which stopped working when that repo
       # went private, so the feed is mirrored into R2 here instead.
       - name: Upload the paid-only feed to R2
@@ -142,21 +146,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          PAID=$(ls build/sources_master/epg-paid.xml.gz 2>/dev/null || true)
-          if [ -z "$PAID" ]; then
-            # With the console-driven list the file is named by index, so it is
-            # identified by content: it is the one the merger-v2 pipeline wrote.
-            for f in build/sources_master/corex-*.xml.gz; do
-              [ -e "$f" ] || continue
-              if zcat "$f" 2>/dev/null | head -c 400 | grep -q 'epg-merger-v2'; then PAID="$f"; break; fi
-            done
-          fi
-          if [ -n "$PAID" ]; then
-            echo "Paid feed: $PAID"
+          PAID=build/paid/master_epg.xml.gz
+          if [ -s "$PAID" ] && gzip -t "$PAID"; then
             npx --yes wrangler@4 r2 object put epg-artifacts/paid_epg.xml.gz \
               --file="$PAID" --content-type=application/gzip --remote
           else
-            echo "::warning::paid feed not identified, e.epglive.workers.dev keeps the previous copy"
+            echo "::warning::paid-only build missing, e.epglive.workers.dev keeps the previous copy"
           fi
 
       - name: Publish public merged EPG
