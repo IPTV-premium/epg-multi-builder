@@ -19,31 +19,29 @@ jobs:
         with:
           python-version: '3.11'
 
-      # Runs before the build so the public guide uses the console's list too.
+      # The feed list is owned by the CorexEPG console and mirrored into R2 on
+      # every change. Reading it from the bucket reuses the R2 token this
+      # workflow already has, so managing the list costs no extra credential.
       - name: Fetch the feed list from CorexEPG
         id: feeds
         continue-on-error: true
         env:
-          COREX_API: ${{ vars.COREX_API }}
-          COREX_KEY: ${{ secrets.COREX_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -z "${COREX_KEY:-}" ]; then
-            echo "No CorexEPG key configured, using the built-in list."
-            echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          BASE="${COREX_API:-https://corexepg.epglive.workers.dev}"
-          if curl -sf --max-time 30 -H "Authorization: Bearer $COREX_KEY" \
-               "$BASE/api/v1/master-sources" -o feeds.json; then
+          if npx --yes wrangler@4 r2 object get epg-artifacts/feeds.json \
+               --file=feeds.json --remote 2>/dev/null && [ -s feeds.json ]; then
             python - <<'PY'
           import json, pathlib
           d = json.load(open("feeds.json"))
           pathlib.Path("feeds.txt").write_text("\n".join(s["url"] for s in d["sources"]))
           pathlib.Path("feeds_public.txt").write_text("\n".join(s["url"] for s in d["public_sources"]))
-          print(f"{len(d['sources'])} feed(s), {len(d['public_sources'])} public")
+          print(f"{len(d['sources'])} feed(s), {len(d['public_sources'])} public, generated {d.get('generated_at')}")
           PY
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::CorexEPG unreachable, using the built-in list"
+            echo "::warning::No feed list in R2, using the built-in one"
+            rm -f feeds.json
             echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
 
