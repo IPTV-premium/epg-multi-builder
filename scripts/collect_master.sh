@@ -16,6 +16,9 @@
 #                   share feeds, so without it the same 20 MB file is fetched
 #                   once per account that lists it.
 #   TRIES           download attempts per url (default 3)
+#   PUBLISHED_AT    epoch seconds of the guide currently published, if known
+#   STALE_AFTER_H   beyond this age, publish without the missing paid feeds
+#                   rather than keep serving an expired guide (default 24)
 #
 # Prints a trace, then `ok=true` or `ok=false` on the last line, and appends the
 # same to $GITHUB_OUTPUT when running under Actions. Always exits 0: publishing
@@ -28,6 +31,7 @@ REQUIRED_FILE="${REQUIRED_FILE:-feeds_required.txt}"
 MASTER_DIR="${MASTER_DIR:-build/sources_master}"
 PAID_DIR="${PAID_DIR:-build/sources_paid}"
 TRIES="${TRIES:-3}"
+STALE_AFTER_H="${STALE_AFTER_H:-24}"
 
 mkdir -p "$MASTER_DIR" "$PAID_DIR"
 [ -n "${CACHE_DIR:-}" ] && mkdir -p "$CACHE_DIR"
@@ -98,6 +102,8 @@ fi
 
 echo "downloaded=$n required=$req missing=$missing"
 
+degraded=false
+
 if [ "$req" -eq 0 ]; then
   # Not an error in itself, but it means nothing is protected: say so loudly
   # rather than publish a guide nobody vouched for.
@@ -106,10 +112,33 @@ if [ "$req" -eq 0 ]; then
 elif [ "$missing" -eq 0 ]; then
   ok=true
 else
-  warn "$missing required feed(s) missing - the master guide will not be published"
-  ok=false
+  # Keeping yesterday's guide protects against shipping one amputated of a paid
+  # feed. Keeping LAST WEEK's protects nothing: a guide whose programmes are all
+  # in the past is not a smaller guide, it is an empty one, and that is what
+  # every player shows. Once the published copy is older than STALE_AFTER_H, an
+  # incomplete guide beats an expired one.
+  age_h=""
+  if [ -n "${PUBLISHED_AT:-}" ] && [ "${PUBLISHED_AT:-0}" -gt 0 ] 2>/dev/null; then
+    age_h=$(( ( $(date -u +%s) - PUBLISHED_AT ) / 3600 ))
+  fi
+  if [ -z "$age_h" ]; then
+    # Unknown age: keep protecting. A lookup that failed must not be a reason to
+    # ship an incomplete guide.
+    warn "$missing required feed(s) missing and the age of the published guide is unknown - not publishing"
+    ok=false
+  elif [ "$age_h" -ge "$STALE_AFTER_H" ]; then
+    warn "$missing required feed(s) missing, but the published guide is ${age_h}h old - publishing without them"
+    ok=true
+    degraded=true
+  else
+    warn "$missing required feed(s) missing - keeping the published guide (${age_h}h old)"
+    ok=false
+  fi
 fi
 
-echo "ok=$ok"
-[ -n "${GITHUB_OUTPUT:-}" ] && echo "ok=$ok" >> "$GITHUB_OUTPUT"
+echo "ok=$ok degraded=$degraded"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  echo "ok=$ok" >> "$GITHUB_OUTPUT"
+  echo "degraded=$degraded" >> "$GITHUB_OUTPUT"
+fi
 exit 0

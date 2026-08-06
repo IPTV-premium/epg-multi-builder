@@ -51,7 +51,16 @@ gate(){ # feeds... -- required...
   done
   FEEDS_FILE="$WORK/feeds.txt" REQUIRED_FILE="$WORK/req.txt" \
   MASTER_DIR="$WORK/master" PAID_DIR="$WORK/paid" TRIES=1 \
-    bash "$ROOT/scripts/collect_master.sh" 2>/dev/null | sed -n 's/^ok=//p' | tail -1
+  PUBLISHED_AT="${PUBLISHED_AT:-}" STALE_AFTER_H="${STALE_AFTER_H:-24}" \
+    bash "$ROOT/scripts/collect_master.sh" 2>/dev/null | sed -n 's/^ok=\([a-z]*\).*/\1/p' | tail -1
+}
+# Same call, reporting the degraded flag instead of the verdict.
+gated(){
+  gate "$@" > /dev/null
+  FEEDS_FILE="$WORK/feeds.txt" REQUIRED_FILE="$WORK/req.txt" \
+  MASTER_DIR="$WORK/master" PAID_DIR="$WORK/paid" TRIES=1 \
+  PUBLISHED_AT="${PUBLISHED_AT:-}" STALE_AFTER_H="${STALE_AFTER_H:-24}" \
+    bash "$ROOT/scripts/collect_master.sh" 2>/dev/null | sed -n 's/.*degraded=//p' | tail -1
 }
 count(){ ls "$WORK/$1" 2>/dev/null | grep -c . ; }
 
@@ -118,7 +127,8 @@ nonl(){ # feeds... -- required...   (same as gate, but no final newline)
   done
   FEEDS_FILE="$WORK/feeds.txt" REQUIRED_FILE="$WORK/req.txt" \
   MASTER_DIR="$WORK/master" PAID_DIR="$WORK/paid" TRIES=1 \
-    bash "$ROOT/scripts/collect_master.sh" 2>/dev/null | sed -n 's/^ok=//p' | tail -1
+  PUBLISHED_AT="${PUBLISHED_AT:-}" STALE_AFTER_H="${STALE_AFTER_H:-24}" \
+    bash "$ROOT/scripts/collect_master.sh" 2>/dev/null | sed -n 's/^ok=\([a-z]*\).*/\1/p' | tail -1
 }
 check "the sole required entry is still read"      true \
   "$(nonl "$U/pub1.xml.gz" "$U/paid1.xml.gz" -- "$U/paid1.xml.gz")"
@@ -126,6 +136,29 @@ check "the last feed of the list is downloaded"    2 "$(count master)"
 check "and it reaches the paid dir"                1 "$(count paid)"
 check "a dead last required entry still stops it"  false \
   "$(nonl "$U/pub1.xml.gz" "$DEAD" -- "$DEAD")"
+
+echo
+echo "=== An expired guide is worse than an incomplete one ==="
+# Keeping yesterday's guide protects against shipping one amputated of a paid
+# feed. Keeping last week's protects nothing: every programme in it is in the
+# past, so every player shows an empty EPG. This is what actually happened —
+# the paid feed went behind a private repo, the gate held the line, and the
+# published guide quietly aged out over five days.
+NOW=$(date -u +%s)
+PUBLISHED_AT=$((NOW - 3600)) \
+  check "published an hour ago -> keep protecting"  false \
+  "$(PUBLISHED_AT=$((NOW - 3600)) gate "$U/pub1.xml.gz" "$DEAD" -- "$DEAD")"
+check "published 5 days ago -> publish without it"  true \
+  "$(PUBLISHED_AT=$((NOW - 5 * 86400)) gate "$U/pub1.xml.gz" "$DEAD" -- "$DEAD")"
+check "and that run is flagged degraded"            true \
+  "$(PUBLISHED_AT=$((NOW - 5 * 86400)) gated "$U/pub1.xml.gz" "$DEAD" -- "$DEAD")"
+check "a complete run is never flagged degraded"    false \
+  "$(gated "$U/pub1.xml.gz" "$U/paid1.xml.gz" -- "$U/paid1.xml.gz")"
+# A failed lookup must not become a reason to ship an incomplete guide.
+check "unknown age -> keep protecting"              false \
+  "$(PUBLISHED_AT= gate "$U/pub1.xml.gz" "$DEAD" -- "$DEAD")"
+check "the threshold is honoured exactly"           true \
+  "$(STALE_AFTER_H=2 PUBLISHED_AT=$((NOW - 3 * 3600)) gate "$U/pub1.xml.gz" "$DEAD" -- "$DEAD")"
 
 echo
 echo "================================"

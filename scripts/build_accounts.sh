@@ -82,7 +82,8 @@ print(f\"  {len(d['sources'])} feed(s), {len(req)} required\")
 
   ok=$(FEEDS_FILE="$dir/feeds.txt" REQUIRED_FILE="$dir/required.txt" \
        MASTER_DIR="$dir/sources" PAID_DIR="$dir/paid" CACHE_DIR="$CACHE_DIR" \
-       bash "$HERE/collect_master.sh" 2>&1 | tee /dev/stderr | sed -n 's/^ok=//p' | tail -1)
+       bash "$HERE/collect_master.sh" 2>&1 | tee /dev/stderr \
+       | sed -n 's/^ok=\([a-z]*\).*/\1/p' | tail -1)
 
   if [ "$ok" != "true" ]; then
     # A required feed is missing. Publishing anyway would replace this

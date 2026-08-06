@@ -73,16 +73,31 @@ jobs:
       - name: Collect the master sources
         id: paid
         continue-on-error: true
-        run: |
-          mkdir -p build/sources_master
-          cp build/sources/*.xml.gz build/sources_master/ 2>/dev/null || true
-          bash scripts/collect_master.sh
-          ls -la build/sources_master/
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FEEDS_FILE: feeds.txt
           REQUIRED_FILE: feeds_required.txt
           MASTER_DIR: build/sources_master
           PAID_DIR: build/sources_paid
+        run: |
+          mkdir -p build/sources_master
+          cp build/sources/*.xml.gz build/sources_master/ 2>/dev/null || true
+
+          # How old the guide clients are being served actually is. The release
+          # asset is written in the same step as the R2 copy, so its timestamp
+          # is the publication date. Without this the gate can only ask "is the
+          # paid feed here?", never "has anyone had a usable guide lately?".
+          PUB=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/latest" \
+                  --jq '.assets[] | select(.name=="master_epg.xml.gz") | .updated_at' 2>/dev/null || true)
+          if [ -n "$PUB" ]; then
+            export PUBLISHED_AT=$(date -u -d "$PUB" +%s)
+            echo "master_epg.xml.gz published $PUB ($(( ( $(date -u +%s) - PUBLISHED_AT ) / 3600 ))h ago)"
+          else
+            echo "::warning::could not read the publication date of the current guide"
+          fi
+
+          bash scripts/collect_master.sh
+          ls -la build/sources_master/
 
       - name: Build master EPG from every feed, public and required
         env:
@@ -206,7 +221,15 @@ jobs:
         if: steps.paid.outputs.ok != 'true'
         run: |
           echo "::error::Paid EPG unavailable - master_epg NOT published. \
-          Clients keep serving the previous master until the next successful run."
+          Clients keep serving the previous master, which ages out: past 24h it \
+          is published without the paid feeds rather than left to expire."
+
+      - name: Flag a master published without its paid feeds
+        if: steps.paid.outputs.degraded == 'true'
+        run: |
+          echo "::error::master_epg was published WITHOUT its paid feeds, because \
+          the previous one had aged past the point of being usable. Restore the \
+          paid sources in the CorexEPG console to get the full guide back."
 
       # always(): the build now refuses to run rather than publish a guide built
       # from feeds nobody chose, and a run that refuses is still a run. Without
