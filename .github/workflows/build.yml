@@ -186,36 +186,14 @@ jobs:
           fi
           bash scripts/build_accounts.sh
 
-      - name: Publish public merged EPG
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: latest
-          files: |
-            build/merged_epg.xml.gz
-            build/merged_epg.xml
-          make_latest: true
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # Le master n'est publie que s'il contient reellement la source payante.
-      # Sinon on garde le master precedent : il est perime de quelques heures,
-      # mais il vaut mieux qu'un master ampute des ~24 000 chaines payantes,
-      # qui serait servi silencieusement a tous les clients.
-      - name: Publish master EPG (only if the paid source was included)
-        if: steps.paid.outputs.ok == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: latest
-          files: |
-            build/master_epg.xml.gz
-            build/master_epg.xml
-          make_latest: true
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Les Releases GitHub ne sont plus publiees.
+      #
+      # Elles ne servaient qu'd'archive : worker-common.js lit uniquement R2
+      # depuis aout, le repli GitHub ayant ete retire. Les garder signifiait
+      # publier le guide complet - chaines payantes comprises - des que ce
+      # depot passerait en public, ce qu'il doit faire pour obtenir des minutes
+      # Actions illimitees. R2 reste la seule source, et le guide se regenere
+      # seul au build suivant, au pire six heures plus tard.
 
       - name: Flag a skipped master publish
         if: steps.paid.outputs.ok != 'true'
